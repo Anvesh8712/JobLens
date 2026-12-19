@@ -1,8 +1,14 @@
 import { Progress } from "./progress";
 import { useEffect, useRef, useState } from "react";
 import { X, ExternalLink } from "lucide-react";
+import type { Snapshot } from "./adapter";
 import type { Job } from "./classify";
-import { read, wait } from "./collector";
+import {
+  backgroundDetail,
+  linkedinAccess,
+  needAccess,
+} from "./backgroundDetail";
+import { read, wait, type Collector } from "./collector";
 import { jobs } from "./history";
 import { Apply } from "./grok";
 import { grokLink } from "./share";
@@ -50,9 +56,13 @@ export async function loadDescription(job: Job, scan = read, sleep = wait) {
   }
   if (page.detail?.id !== job.id || !page.detail.description)
     throw Error(
-      "LinkedIn did not show a matching description. Open the listing directly or collect again with descriptions enabled.",
+      "LinkedIn did not show a matching description. Open the listing directly or retry from the original search.",
     );
-  const { description, labels } = page.detail;
+  await storeDetail(job, page.detail);
+}
+async function storeDetail(job: Job, detail: NonNullable<Snapshot["detail"]>) {
+  if (detail.id !== job.id || !detail.description) return;
+  const { description, labels } = detail;
   const repost =
     job.repost === "Reposted" || /\breposted\b/i.test(labels)
       ? "Reposted"
@@ -63,13 +73,14 @@ export async function loadDescription(job: Job, scan = read, sleep = wait) {
 }
 export function Details({
   job,
-  busy,
+  work,
   close,
 }: {
   job: Job;
-  busy: boolean;
+  work: Collector | null;
   close: () => void;
 }) {
+  const startedWith = useRef(work);
   const dialog = useRef<HTMLDialogElement>(null);
   const [attempt, retry] = useState(0);
   const [error, setError] = useState("");
@@ -77,25 +88,36 @@ export function Details({
     dialog.current?.showModal();
   }, []);
   useEffect(() => {
-    if (job.description || busy) return;
+    if (job.description) return;
+    const collector = attempt ? work : startedWith.current;
     const controller = new AbortController();
     const { signal } = controller;
     setError("");
     navigator.locks
-      .request("joblens", { signal }, async () => {
-        const latest = await jobs.get(job.id);
-        if (!latest || latest.description || signal.aborted) return;
-        await loadDescription(latest, async (...args) => {
-          signal.throwIfAborted();
-          return read(...args);
-        });
-      })
+      .request(
+        collector ? "joblens-description" : "joblens",
+        { signal },
+        async () => {
+          const latest = await jobs.get(job.id);
+          if (!latest || latest.description || signal.aborted) return;
+          if (collector) {
+            const result = await backgroundDetail(job.id, collector, signal);
+            if (result.detail && !signal.aborted)
+              await storeDetail(latest, result.detail);
+            return;
+          }
+          await loadDescription(latest, async (...args) => {
+            signal.throwIfAborted();
+            return read(...args);
+          });
+        },
+      )
       .catch((e) => {
         if (!signal.aborted)
           setError(e instanceof Error ? e.message : String(e));
       });
     return () => controller.abort();
-  }, [job.id, job.description, busy, attempt]);
+  }, [job.id, job.description, attempt]);
   return (
     <dialog
       ref={dialog}
@@ -153,16 +175,29 @@ export function Details({
           <div className="description">{job.description}</div>
         ) : (
           <>
-            {busy ? (
-              <p role="status">
-                The description will load when collection finishes.
-              </p>
-            ) : error ? (
+            {error ? (
               <>
                 <p role="alert">{error}</p>
-                <button onClick={() => retry((n) => n + 1)}>
-                  Retry loading
-                </button>
+                {error === needAccess && work ? (
+                  <button
+                    onClick={async () => {
+                      try {
+                        if (await chrome.permissions.request(linkedinAccess))
+                          retry((n) => n + 1);
+                      } catch {
+                        setError(
+                          "Reload JobLens from chrome://extensions to enable parallel descriptions.",
+                        );
+                      }
+                    }}
+                  >
+                    Allow LinkedIn access
+                  </button>
+                ) : (
+                  <button onClick={() => retry((n) => n + 1)}>
+                    Retry loading
+                  </button>
+                )}
               </>
             ) : (
               <>

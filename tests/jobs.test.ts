@@ -102,7 +102,7 @@ test("stop while paused prevents collection", async () => {
   c.paused = true;
   await expect(c.collect(false, false)).rejects.toThrow("Stopped");
 });
-test("restart from page one and check a second panel", async () => {
+test("restart from page one without opening any job", async () => {
   history.replaceState(null, "", "?keywords=dev&currentJobId=42&start=50");
   document.querySelector("button")!.remove();
   const actions: string[] = [];
@@ -122,12 +122,9 @@ test("restart from page one and check a second panel", async () => {
     },
     async () => {},
   );
-  await c.collect(false, true, true);
-  expect(actions.filter((a) => a === "first" || a === "43")).toEqual([
-    "first",
-    "43",
-  ]);
-  expect((await jobs.get("43"))?.repost).toBe("Reposted");
+  await c.collect(false, true);
+  expect(actions.filter((a) => a === "first" || a === "43")).toEqual(["first"]);
+  expect((await jobs.get("43"))?.repost).toBe("Unverified");
 });
 test("manual collection never scrolls or clicks", async () => {
   const scan = vi.fn(async () => page());
@@ -327,7 +324,7 @@ test("explicit no-results stops immediately even with recommendations and Next",
   const scan = vi.fn(async () => page()),
     sleep = vi.fn(async () => {});
   const c = new Collector("empty", () => {}, scan, sleep);
-  expect(await c.collect(false, true)).toContain("No jobs found");
+  expect(await c.collect(false)).toContain("No jobs found");
   expect(scan).toHaveBeenCalledTimes(1);
   expect(sleep).not.toHaveBeenCalled();
   expect(c.emptySearch).toBe(true);
@@ -373,7 +370,7 @@ test("result totals accept thousands separators and ignore lower bounds", () => 
   document.querySelector("p")!.textContent = "1,000+ results";
   expect(page().total).toBeUndefined();
 });
-test("progress accounts for starting offset and waits for detail checks", async () => {
+test("progress accounts for starting offset without detail checks", async () => {
   const original = page();
   const states: number[] = [];
   const collector: Collector = new Collector(
@@ -389,7 +386,89 @@ test("progress accounts for starting offset and waits for detail checks", async 
     }),
     async () => {},
   );
-  await collector.collect(false, true);
+  await collector.collect(false);
   expect(collector.progressTotal).toBe(1);
   expect(states.slice(-2)).toEqual([0, 1]);
+});
+import { backgroundDetail, needAccess } from "../src/backgroundDetail";
+test("ETA counts down from the first page, excluding pauses", async () => {
+  const clock = vi.spyOn(Date, "now").mockReturnValue(1000);
+  try {
+    const source = { ...page(), total: 6, slots: 0 };
+    const c = new Collector(
+      "eta",
+      () => {},
+      async () => source,
+      async (ms) => {
+        if (ms !== 10000) return;
+        expect(c.remainingSeconds()).toBe(40);
+        clock.mockReturnValue(6000);
+        c.paused = true;
+        clock.mockReturnValue(26000);
+        expect(c.remainingSeconds()).toBe(35);
+        c.paused = false;
+        expect(c.remainingSeconds()).toBe(35);
+        c.stopped = true;
+      },
+    );
+    await expect(c.collect(false)).rejects.toThrow("Stopped");
+  } finally {
+    clock.mockRestore();
+  }
+});
+test("uses a matching search panel without a second tab", async () => {
+  const c = new Collector("panel", () => {});
+  const result = await backgroundDetail(
+    "42",
+    c,
+    new AbortController().signal,
+    async () => page(),
+  );
+  expect(result.detail?.description).toBe("Build tools");
+});
+test("opens a separate tab only for the requested job and closes it after reading", async () => {
+  const c = new Collector("single", () => {});
+  const search = page();
+  const url = "https://www.linkedin.com/jobs/view/43/";
+  const create = vi.fn(async () => ({ id: 71 }));
+  const remove = vi.fn(async () => {});
+  const contains = vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true);
+  vi.stubGlobal("chrome", {
+    permissions: { contains },
+    tabs: {
+      create,
+      remove,
+      get: async () => ({ url, status: "complete", active: false }),
+    },
+    scripting: {
+      executeScript: async ({ func, args }: any) => {
+        history.pushState(null, "", url);
+        document.body.innerHTML =
+          '<h1>Developer</h1><div id="job-details">Build work tools</div>';
+        return [{ result: func(...args) }];
+      },
+    },
+  });
+  try {
+    const run = () =>
+      backgroundDetail(
+        "43",
+        c,
+        new AbortController().signal,
+        async () => search,
+        async () => {},
+      );
+    await expect(run()).rejects.toThrow(needAccess);
+    expect(create).not.toHaveBeenCalled();
+    const result = await run();
+    expect(result.detail).toMatchObject({
+      id: "43",
+      description: "Build work tools",
+    });
+    expect(create).toHaveBeenCalledExactlyOnceWith({ active: false, url });
+    expect(remove).toHaveBeenCalledWith(71);
+    expect(c.stopped).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });

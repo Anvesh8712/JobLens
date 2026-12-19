@@ -22,6 +22,19 @@ li.document.querySelector("button").onclick = () => {
     .replace("ref-42", "ref-55")
     .replaceAll("Engineer", "Designer");
 };
+w.HTMLDialogElement.prototype.showModal = function () {
+  this.open = true;
+};
+w.HTMLDialogElement.prototype.close = function () {
+  this.open = false;
+  this.dispatchEvent(new w.Event("close"));
+};
+const jobTab = new JSDOM(
+  "<h1>Developer</h1><div id='job-details'>Develop products</div>",
+  { url: "https://www.linkedin.com/jobs/view/43/", runScripts: "outside-only" },
+).window;
+let opened = 0,
+  removed = 0;
 const manifest = JSON.parse(read("dist/manifest.json", "utf8"));
 let stale = true,
   requested = 0,
@@ -40,21 +53,44 @@ Object.assign(w, {
     permissions: {
       request: async ({ origins }) => {
         requested++;
-        assert.deepEqual([...origins], manifest.optional_host_permissions);
+        assert.deepEqual([...origins], ["https://api2.cursor.sh/*"]);
+        assert.ok(manifest.optional_host_permissions.includes(origins[0]));
         return true;
       },
       contains: async () => true,
     },
+    tabs: {
+      create: async ({ active, url }) => {
+        assert.equal(active, false);
+        assert.equal(url, jobTab.location.href);
+        opened++;
+        return { id: 83 };
+      },
+      get: async () => ({
+        active: false,
+        url: jobTab.location.href,
+        status: "complete",
+      }),
+      remove: async (id) => {
+        assert.equal(id, 83);
+        removed++;
+      },
+    },
     scripting: {
-      executeScript: async ({ func, args }) => [
-        { result: li.eval("(" + func.toString() + ")")(...args) },
+      executeScript: async ({ func, args, target }) => [
+        {
+          result: (target.tabId === 83 ? jobTab : li).eval(
+            "(" + func.toString() + ")",
+          )(...args),
+        },
       ],
     },
   },
 });
 w.navigator.locks = { request: async (name, opts, callback) => callback({}) };
 const timer = w.setTimeout.bind(w);
-w.setTimeout = (fn, ms, ...args) => timer(fn, Math.min(ms, 10), ...args);
+w.setTimeout = (fn, ms, ...args) =>
+  timer(fn, ms === 10000 ? 500 : Math.min(ms, 10), ...args);
 w.eval(read("dist/" + html.match(/src="([^"]+\.js)"/)[1], "utf8"));
 async function until(check) {
   for (let i = 0; i < 150; i++) {
@@ -65,9 +101,12 @@ async function until(check) {
 }
 await until(() => w.document.querySelector(".primary"));
 li.document.body.insertAdjacentHTML("afterbegin", "<p>4 results</p>");
+let sawEta = false;
 const progressValues = [];
 const observer = new w.MutationObserver(() => {
   const bar = w.document.querySelector(".source [role=progressbar]");
+  if (w.document.querySelector(".eta")?.textContent.includes("s remaining"))
+    sawEta = true;
   if (bar) progressValues.push(bar.getAttribute("aria-valuenow"));
 });
 observer.observe(w.document.body, {
@@ -76,9 +115,29 @@ observer.observe(w.document.body, {
   subtree: true,
 });
 w.document.querySelector(".primary").click();
+await until(
+  () =>
+    w.document.querySelector("tbody .jobTitle")?.textContent === "Developer",
+);
+assert.equal(opened, 0);
+w.document.querySelector("tbody .jobTitle").click();
+await until(
+  () =>
+    w.document.querySelector("dialog .description")?.textContent ===
+    "Develop products",
+);
+assert.ok(w.document.querySelector(".source [role=progressbar]"));
+assert.deepEqual([opened, removed], [1, 1]);
+assert.equal(li.location.search, "?keywords=test&currentJobId=42");
+w.document.querySelector("dialog[open]").close();
+jobTab.close();
+console.log(
+  "Verified click-only background lookup while the search is running",
+);
 await until(() => w.document.body.textContent.includes("2 pages · 3 jobs"));
 observer.disconnect();
 assert.ok(progressValues.includes("50"));
+assert.ok(sawEta);
 assert.equal(w.document.querySelector(".source [role=progressbar]"), null);
 console.log("Verified live progress and removal after completion");
 assert.deepEqual(
@@ -90,13 +149,6 @@ assert.deepEqual(
 console.log(
   "Bundled dashboard passed two-page smoke test with serialized adapter, repeated ID and hidden repost",
 );
-w.HTMLDialogElement.prototype.showModal = function () {
-  this.open = true;
-};
-w.HTMLDialogElement.prototype.close = function () {
-  this.open = false;
-  this.dispatchEvent(new w.Event("close"));
-};
 const sent = [];
 w.fetch = async (url, options) => {
   sent.push({ url, options });

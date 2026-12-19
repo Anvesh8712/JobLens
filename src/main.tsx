@@ -1,4 +1,4 @@
-import { Progress } from "./progress";
+import { Progress, Estimate } from "./progress";
 import { GrokProvider, GrokSettings } from "./grok";
 import { useEffect, useState, useMemo } from "react";
 import { createRoot } from "react-dom/client";
@@ -70,7 +70,6 @@ function App() {
     [source, connect] = useState("Checking LinkedIn…"),
     [info, tell] = useState("Ready"),
     [work, start] = useState<Collector | null>(null),
-    [verify, check] = useState(false),
     [first, fromFirst] = useState(true);
   useEffect(() => {
     const sub = liveQuery(() => jobs.toArray()).subscribe({
@@ -150,7 +149,7 @@ function App() {
         { ifAvailable: true },
         async (lock) => {
           if (!lock) throw Error("Another dashboard is collecting.");
-          c.report(await c.collect(manual, verify, first));
+          c.report(await c.collect(manual, first));
         },
       );
     } catch (e) {
@@ -310,6 +309,7 @@ function App() {
                 paused={work.paused || work.stopped}
               />
             )}
+            {work && <Estimate work={work} />}
             <div className="options">
               <label className="toggle">
                 <input
@@ -319,15 +319,6 @@ function App() {
                   onChange={(e) => fromFirst(e.target.checked)}
                 />
                 Start from page 1
-              </label>
-              <label className="toggle">
-                <input
-                  type="checkbox"
-                  disabled={!!work}
-                  checked={verify}
-                  onChange={(e) => check(e.target.checked)}
-                />
-                Save descriptions & check reposts · may mark jobs viewed
               </label>
             </div>
           </section>
@@ -503,7 +494,7 @@ function App() {
         <Details
           key={activeJob.id}
           job={activeJob}
-          busy={!!work}
+          work={work}
           close={() => selectJob("")}
         />
       )}

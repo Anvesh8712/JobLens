@@ -1,8 +1,11 @@
 {
   "manifest_version": 3,
   "name": "JobLens",
-  "version": "1.5.0",
-  "optional_host_permissions": ["https://api2.cursor.sh/*"],
+  "version": "1.6.0",
+  "optional_host_permissions": [
+    "https://api2.cursor.sh/*",
+    "https://www.linkedin.com/*"
+  ],
   "description": "Collect and review LinkedIn job searches locally.",
   "permissions": ["activeTab", "scripting"],
   "action": { "default_title": "Open JobLens" },

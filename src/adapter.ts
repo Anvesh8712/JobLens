@@ -1,10 +1,16 @@
 // Serialized by chrome.scripting. All runtime dependencies must be inside this function.
 export function inspect(action: string, expected: string, page: string) {
   const url = new URL(location.href);
+  const standalone =
+    action === "view" &&
+    /^\d+$/.test(page) &&
+    new RegExp("^/jobs/view/(?:[^/]*-)?" + page + "/?$").test(url.pathname);
+  if (action === "view" && !standalone)
+    return { error: "Unexpected job URL. Collection stopped." };
   const offset = url.searchParams.get("start") || "0";
   if (
     url.origin !== "https://www.linkedin.com" ||
-    !/^\/jobs\/search(-results)?\/?$/.test(url.pathname)
+    (!standalone && !/^\/jobs\/search(-results)?\/?$/.test(url.pathname))
   )
     return { error: "Open a LinkedIn Jobs search and click JobLens there." };
   for (const key of [
@@ -157,6 +163,27 @@ export function inspect(action: string, expected: string, page: string) {
     .replace(/^About the job\s*/i, "")
     .replace(/\n{3,}/g, "\n\n")
     .slice(0, 20000);
+  if (standalone) {
+    const header =
+      document.querySelector<HTMLElement>(
+        ".job-details-jobs-unified-top-card,.jobs-unified-top-card",
+      ) || document.querySelector("h1")?.parentElement?.parentElement;
+    return {
+      key,
+      offset,
+      empty: false,
+      total: undefined,
+      rows: [],
+      detail: {
+        id: page,
+        description,
+        labels: (header?.innerText || txt(header)).slice(0, 450),
+      },
+      slots: 0,
+      next: false,
+      query: "",
+    };
+  }
   const detail = panel
     ? {
         id: new URL(location.href).searchParams.get("currentJobId")!,

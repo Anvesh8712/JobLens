@@ -20,7 +20,55 @@ export async function read(
 export const wait = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms));
 export class Collector {
-  paused = false;
+  private pausedAt?: number;
+  private pauseTime = 0;
+  private lastPageAt?: number;
+  private firstPageAt?: number;
+  private pageSize = 0;
+  get paused() {
+    return this.pausedAt !== undefined;
+  }
+  set paused(value: boolean) {
+    if (value && !this.paused) this.pausedAt = Date.now();
+    if (!value && this.pausedAt !== undefined) {
+      this.pauseTime += Date.now() - this.pausedAt;
+      this.pausedAt = undefined;
+    }
+  }
+  private clock() {
+    return (this.pausedAt ?? Date.now()) - this.pauseTime;
+  }
+  remainingSeconds() {
+    if (
+      !this.progressTotal ||
+      !this.morePages ||
+      !this.pageSize ||
+      this.lastPageAt === undefined ||
+      this.firstPageAt === undefined
+    )
+      return;
+    const average =
+      this.pages > 1
+        ? (this.lastPageAt - this.firstPageAt) / (this.pages - 1)
+        : 20000;
+    const left = Math.ceil(
+      (this.progressTotal - this.processed) / this.pageSize,
+    );
+    return Math.max(
+      1,
+      Math.ceil(
+        (left * Math.max(14700, average) - (this.clock() - this.lastPageAt)) /
+          1000,
+      ),
+    );
+  }
+  restriction = "";
+  block(message: string) {
+    this.restriction = message;
+    this.stopped = true;
+    this.report(message);
+  }
+
   stopped = false;
   pages = 0;
   processed = 0;
@@ -46,9 +94,9 @@ export class Collector {
   async checkpoint(ms = 0) {
     if (ms) await this.sleep(ms);
     while (this.paused && !this.stopped) await this.sleep(300);
-    if (this.stopped) throw Error("Stopped");
+    if (this.stopped) throw Error(this.restriction || "Stopped");
   }
-  async collect(manual: boolean, verify: boolean, first = false) {
+  async collect(manual: boolean, first = false) {
     let key = "",
       offset = "";
     const visited = new Set<string>();
@@ -132,38 +180,13 @@ export class Collector {
         this.ids.add(id);
       }
       this.pages++;
-      if (!verify || manual) this.processed += rows.size;
+      this.processed += rows.size;
+      this.lastPageAt = this.clock();
+      this.firstPageAt ??= this.lastPageAt;
+      this.pageSize = Math.max(this.pageSize, rows.size);
       this.morePages = page.next;
       this.report("Page saved");
       if (manual) return "Page added";
-      if (verify) {
-        for (const row of rows.values()) {
-          if (page.detail?.id === row.id && page.detail.description) {
-            this.processed++;
-            this.report("Description checked · " + this.processed);
-            continue;
-          }
-          this.report("Checking " + row.title);
-          await this.checkpoint(6500);
-          await request(row.id);
-          await this.checkpoint(2500);
-          let detail = await request();
-          for (
-            let i = 0;
-            i < 5 &&
-            (detail.detail?.id !== row.id || !detail.detail.description);
-            i++
-          ) {
-            await this.checkpoint(1000);
-            detail = await request();
-          }
-          if (detail.detail?.id !== row.id)
-            throw Error("Could not match detail panel. Stopped.");
-          await save({ ...detail, rows: [row] }, this.run);
-          this.processed++;
-          this.report("Description checked · " + this.processed);
-        }
-      }
       if (!page.next) return "No next page detected";
       this.report("Waiting for next page");
       await this.checkpoint(10000);
