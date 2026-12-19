@@ -1,3 +1,4 @@
+import { needsDescription } from "./description";
 import Dexie from "dexie";
 import type { Job } from "./classify";
 import { jobs } from "./history";
@@ -60,11 +61,11 @@ export async function sendJob(
     throw Error("Check the existing delivery before retrying.");
   const record = (state: Delivery["state"], message: string) =>
     deliveries.put({ id, state, message });
-  if (!job.description.trim()) {
+  if (needsDescription(job.description, job.descriptionComplete)) {
     await load(job);
     job = await jobs.get(id);
   }
-  if (!job?.description.trim())
+  if (!job || needsDescription(job.description, job.descriptionComplete))
     throw Error("No description available. Nothing sent.");
   const body = JSON.stringify({
     url: "https://www.linkedin.com/jobs/view/" + id + "/",

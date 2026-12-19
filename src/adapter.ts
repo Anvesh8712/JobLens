@@ -158,11 +158,61 @@ export function inspect(action: string, expected: string, page: string) {
     document.querySelector<HTMLElement>(
       "#job-details,.jobs-description-content__text",
     ) || about?.parentElement?.parentElement;
-  const description = (body?.innerText || body?.textContent || "")
-    .trim()
-    .replace(/^About the job\s*/i, "")
-    .replace(/\n{3,}/g, "\n\n")
-    .slice(0, 20000);
+  // Do not operate on unrelated menus, company cards or application controls.
+  const expandId = action.match(/^expand:(\d+)$/)?.[1];
+  const selected =
+    panel && new URL(location.href).searchParams.get("currentJobId");
+  const scope =
+    body?.closest<HTMLElement>(
+      ".jobs-description,.jobs-description__container,.show-more-less-html",
+    ) || body;
+  const rendered = (body?.innerText || body?.textContent || "").trim();
+  const controls = scope
+    ? all(
+        'button,[role="button"],.inline-show-more-text__button,.show-more-less-html__button,span',
+        scope,
+      )
+    : [];
+  const more = controls.find((el) => {
+    if (
+      el.closest(
+        'a,form,[hidden],[aria-hidden="true"],[aria-expanded="true"],[disabled]',
+      ) ||
+      el.style.display === "none"
+    )
+      return false;
+    const label = txt(el) || el.getAttribute("aria-label") || "";
+    if (
+      el.matches("span:not([role=button])") &&
+      (el.childElementCount || !/(?:…|\.{3})\s*more$/i.test(rendered))
+    )
+      return false;
+    return (
+      /^(?:(?:…|\.{3})\s*)?(?:(?:see|show)\s+)?more(?: (?:of the )?job description)?$/i.test(
+        label,
+      ) &&
+      getComputedStyle(el).display !== "none" &&
+      getComputedStyle(el).visibility !== "hidden"
+    );
+  });
+  const collapsed =
+    !!more || /(?:…|\.{3})\s*(?:(?:show|see)\s+)?more\s*$/i.test(rendered);
+  if (
+    more &&
+    (standalone || (expandId && selected === expandId && page === offset)) &&
+    more.dataset.joblensExpanded !== (standalone ? page : expandId)
+  ) {
+    more.dataset.joblensExpanded = standalone ? page : expandId;
+    more.click();
+  }
+  // Wait for the next DOM read after expanding, including async renders.
+  const description = collapsed
+    ? ""
+    : rendered
+        .replace(/^About the job\s*/i, "")
+        .replace(/(?:\s*…)?\s*(?:show|see) less\s*$/i, "")
+        .replace(/\n{3,}/g, "\n\n")
+        .trim();
   if (standalone) {
     const header =
       document.querySelector<HTMLElement>(
@@ -177,6 +227,7 @@ export function inspect(action: string, expected: string, page: string) {
       detail: {
         id: page,
         description,
+        collapsed,
         labels: (header?.innerText || txt(header)).slice(0, 450),
       },
       slots: 0,
@@ -189,6 +240,7 @@ export function inspect(action: string, expected: string, page: string) {
         id: new URL(location.href).searchParams.get("currentJobId")!,
         labels: (top?.innerText || txt(top)).slice(0, 450),
         description,
+        collapsed,
       }
     : undefined;
   const next = all(
@@ -215,7 +267,7 @@ export function inspect(action: string, expected: string, page: string) {
     );
     const last = nodes[Math.min(Number(action.slice(6)), nodes.length - 1)];
     if (last) last.scrollIntoView({ block: "end" });
-  } else if (action) {
+  } else if (action && !expandId) {
     const card = cards.get(action);
     const button = card?.querySelector<HTMLElement>(
       '[role=button],a[href*="/jobs/view/"]',

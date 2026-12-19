@@ -1,3 +1,4 @@
+import { needsDescription } from "./description";
 import { Progress } from "./progress";
 import { useEffect, useRef, useState } from "react";
 import { X, ExternalLink } from "lucide-react";
@@ -55,7 +56,11 @@ export async function loadDescription(
   if (!initial) return direct();
   if (initial.detail?.id === job.id && initial.detail.description)
     return storeDetail(job, initial.detail);
-  if (initial.empty || !initial.rows.some((r) => r.id === job.id))
+  if (
+    initial.empty ||
+    (initial.detail?.id !== job.id &&
+      !initial.rows.some((r) => r.id === job.id))
+  )
     return direct();
   if (initial.detail?.id !== job.id) {
     await scan(job.id, initial.key, initial.offset);
@@ -63,7 +68,7 @@ export async function loadDescription(
   }
   for (let i = 0; i < 7; i++) {
     if (i) await sleep(1000);
-    const current = await scan("", initial.key);
+    const current = await scan("expand:" + job.id, initial.key, initial.offset);
     if (current.detail?.id === job.id && current.detail.description)
       return storeDetail(job, current.detail);
     if (current.empty) break;
@@ -79,7 +84,7 @@ async function storeDetail(job: Job, detail: NonNullable<Snapshot["detail"]>) {
       : /ago|just now/i.test(labels)
         ? "Panel checked"
         : job.repost;
-  await jobs.update(job.id, { description, repost });
+  await jobs.update(job.id, { description, repost, descriptionComplete: true });
 }
 export function Details({
   job,
@@ -98,7 +103,7 @@ export function Details({
     dialog.current?.showModal();
   }, []);
   useEffect(() => {
-    if (job.description) return;
+    if (!needsDescription(job.description, job.descriptionComplete)) return;
     const collector = attempt ? work : startedWith.current;
     const controller = new AbortController();
     const { signal } = controller;
@@ -109,7 +114,12 @@ export function Details({
         { signal },
         async () => {
           const latest = await jobs.get(job.id);
-          if (!latest || latest.description || signal.aborted) return;
+          if (
+            !latest ||
+            !needsDescription(latest.description, latest.descriptionComplete) ||
+            signal.aborted
+          )
+            return;
           if (collector) {
             const result = await backgroundDetail(job.id, collector, signal);
             if (result.detail && !signal.aborted)
@@ -132,7 +142,7 @@ export function Details({
           setError(e instanceof Error ? e.message : String(e));
       });
     return () => controller.abort();
-  }, [job.id, job.description, attempt]);
+  }, [job.id, job.description, job.descriptionComplete, attempt]);
   return (
     <dialog
       ref={dialog}
@@ -186,10 +196,16 @@ export function Details({
           </small>
         </details>
         <h3>About the job</h3>
-        {job.description ? (
+        {!needsDescription(job.description, job.descriptionComplete) ? (
           <div className="description">{job.description}</div>
         ) : (
           <>
+            {job.description && (
+              <details>
+                <summary>Saved preview</summary>
+                <div className="description">{job.description}</div>
+              </details>
+            )}
             {error ? (
               <>
                 <p role="alert">{error}</p>

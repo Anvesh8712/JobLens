@@ -33,6 +33,11 @@ const jobTab = new JSDOM(
   "<h1>Developer</h1><div id='job-details'>Develop products</div>",
   { url: "https://www.linkedin.com/jobs/view/43/", runScripts: "outside-only" },
 ).window;
+const preview = jobTab.document.querySelector("#job-details");
+preview.innerHTML = "Develop… <button>more</button>";
+preview.querySelector("button").onclick = () => {
+  preview.textContent = "Develop products";
+};
 let opened = 0,
   removed = 0;
 const manifest = JSON.parse(read("dist/manifest.json", "utf8"));

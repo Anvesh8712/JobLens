@@ -19,6 +19,7 @@ export async function save(page: Snapshot, run: string) {
           company: j.company || prev?.company || "",
           location: j.location || prev?.location || "",
           posted: j.posted || prev?.posted || 0,
+          descriptionComplete: !!j.description || !!prev?.descriptionComplete,
           description: j.description || prev?.description || "",
           repost:
             prev?.repost === "Reposted" || j.repost === "Unverified"

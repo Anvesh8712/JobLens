@@ -526,3 +526,69 @@ test("access restriction cannot trigger a direct fallback", async () => {
     }),
   ).rejects.toThrow("Access restriction");
 });
+import { needsDescription } from "../src/description";
+test("reopens old previews and leaves ordinary endings intact", () => {
+  for (const preview of [
+    "Overview… more",
+    "Intro\n... more",
+    "Text\nShow more",
+    "x".repeat(20000),
+  ])
+    expect(needsDescription(preview)).toBe(true);
+  expect(needsDescription("x".repeat(20000), true)).toBe(false);
+  expect(needsDescription("You will learn more")).toBe(false);
+});
+test("expands only the matching description and keeps text beyond 20,000 characters", async () => {
+  const section = document.querySelector("section:last-child")!;
+  section.insertAdjacentHTML("beforeend", "<button>… more</button>");
+  const more = section.querySelector("button")!;
+  const expand = vi.fn(() => {
+    section.innerHTML =
+      "<div><h2>About the job</h2></div>" +
+      "Full ".repeat(5000) +
+      "Last requirement\n<button>Show less</button>";
+  });
+  more.onclick = expand;
+  const menu = document.createElement("button");
+  menu.textContent = "More";
+  const outside = vi.fn();
+  menu.onclick = outside;
+  document.body.prepend(menu);
+  await save(page(), "one");
+  expect((await jobs.get("42"))?.description).toBe("");
+  inspect("expand:43", "", "0");
+  expect(expand).not.toHaveBeenCalled();
+  await loadDescription(
+    (await jobs.get("42"))!,
+    async (a = "", k = "", o = "") => inspect(a, k, o) as Snapshot,
+    async () => {},
+  );
+  const saved = await jobs.get("42");
+  expect(saved?.description.length).toBeGreaterThan(20000);
+  expect(saved?.description.endsWith("Last requirement")).toBe(true);
+  expect(expand).toHaveBeenCalledTimes(1);
+  expect(outside).not.toHaveBeenCalled();
+});
+test("delayed expansion clicks once and never returns a preview", () => {
+  history.pushState(null, "", "/jobs/view/42/");
+  document.body.innerHTML =
+    '<div class="jobs-description"><div id="job-details">Preview</div><button>Show more</button></div>';
+  const click = vi.fn();
+  document.querySelector("button")!.onclick = click;
+  for (let i = 0; i < 3; i++)
+    expect(inspect("view", "", "42").detail?.description).toBe("");
+  expect(click).toHaveBeenCalledTimes(1);
+});
+test("does not submit a cached preview if expansion fails", async () => {
+  await save(page(), "one");
+  await jobs.update("43", {
+    description: "Short version ... more",
+    descriptionComplete: false,
+  });
+  await settings.put("fake", "key");
+  const load = vi.fn(),
+    post = vi.fn();
+  await expect(sendJob("43", load, post)).rejects.toThrow("Nothing sent");
+  expect(load).toHaveBeenCalledTimes(1);
+  expect(post).not.toHaveBeenCalled();
+});

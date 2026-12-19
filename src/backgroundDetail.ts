@@ -22,6 +22,13 @@ export async function backgroundDetail(
     throw e;
   });
   if (current.detail?.id === id && current.detail.description) return current;
+  if (current.detail?.id === id && current.detail.collapsed) {
+    await scan("expand:" + id, current.key, current.offset);
+    await sleep(800);
+    signal.throwIfAborted();
+    const updated = await scan();
+    if (updated.detail?.id === id && updated.detail.description) return updated;
+  }
   return directDetail(id, signal, sleep, work);
 }
 export async function directDetail(

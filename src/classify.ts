@@ -42,6 +42,7 @@ export function classify(
   };
 }
 export type Job = ReturnType<typeof classify> & {
+  descriptionComplete?: boolean;
   offset?: string;
   firstSeen: number;
   lastSeen: number;
