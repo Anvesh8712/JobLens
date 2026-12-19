@@ -5,6 +5,7 @@ import type { Snapshot } from "./adapter";
 import type { Job } from "./classify";
 import {
   backgroundDetail,
+  directDetail,
   linkedinAccess,
   needAccess,
 } from "./backgroundDetail";
@@ -33,32 +34,41 @@ export function Logo({ job }: { job: Job }) {
 export function Share({ job, full = false }: { job: Job; full?: boolean }) {
   return <Apply job={job} full={full} load={loadDescription} />;
 }
-export async function loadDescription(job: Job, scan = read, sleep = wait) {
-  const initial = await scan();
-  let page = initial;
+export async function loadDescription(
+  job: Job,
+  scan = read,
+  sleep = wait,
+  signal = new AbortController().signal,
+) {
+  async function direct() {
+    const result = await directDetail(job.id, signal, sleep);
+    signal.throwIfAborted();
+    if (!result.detail?.description || result.detail.id !== job.id)
+      throw Error("No matching description on LinkedIn.");
+    await storeDetail(job, result.detail);
+  }
+  const initial = await scan().catch((e) => {
+    if (/no tab with id/i.test(String(e))) return null;
+    throw e;
+  });
+  // Search offsets go stale when postings expire or rankings change.
+  if (!initial) return direct();
+  if (initial.detail?.id === job.id && initial.detail.description)
+    return storeDetail(job, initial.detail);
+  if (initial.empty || !initial.rows.some((r) => r.id === job.id))
+    return direct();
   if (initial.detail?.id !== job.id) {
-    const onPage = initial.rows.some((r) => r.id === job.id);
-    await scan(
-      onPage ? job.id : "select:" + job.id + ":" + (job.offset || "0"),
-      initial.key,
-      initial.offset,
-    );
-    await sleep(onPage ? 2500 : 5000);
-    page = await scan("", initial.key);
+    await scan(job.id, initial.key, initial.offset);
+    await sleep(2500);
   }
-  for (
-    let i = 0;
-    i < 6 && (page.detail?.id !== job.id || !page.detail.description);
-    i++
-  ) {
-    await sleep(1000);
-    page = await scan("", initial.key);
+  for (let i = 0; i < 7; i++) {
+    if (i) await sleep(1000);
+    const current = await scan("", initial.key);
+    if (current.detail?.id === job.id && current.detail.description)
+      return storeDetail(job, current.detail);
+    if (current.empty) break;
   }
-  if (page.detail?.id !== job.id || !page.detail.description)
-    throw Error(
-      "LinkedIn did not show a matching description. Open the listing directly or retry from the original search.",
-    );
-  await storeDetail(job, page.detail);
+  return direct();
 }
 async function storeDetail(job: Job, detail: NonNullable<Snapshot["detail"]>) {
   if (detail.id !== job.id || !detail.description) return;
@@ -106,10 +116,15 @@ export function Details({
               await storeDetail(latest, result.detail);
             return;
           }
-          await loadDescription(latest, async (...args) => {
-            signal.throwIfAborted();
-            return read(...args);
-          });
+          await loadDescription(
+            latest,
+            async (...args) => {
+              signal.throwIfAborted();
+              return read(...args);
+            },
+            wait,
+            signal,
+          );
         },
       )
       .catch((e) => {
@@ -178,7 +193,7 @@ export function Details({
             {error ? (
               <>
                 <p role="alert">{error}</p>
-                {error === needAccess && work ? (
+                {error === needAccess ? (
                   <button
                     onClick={async () => {
                       try {
@@ -186,7 +201,7 @@ export function Details({
                           retry((n) => n + 1);
                       } catch {
                         setError(
-                          "Reload JobLens from chrome://extensions to enable parallel descriptions.",
+                          "Reload JobLens from chrome://extensions to enable direct descriptions.",
                         );
                       }
                     }}

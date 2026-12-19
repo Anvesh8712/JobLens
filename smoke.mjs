@@ -130,7 +130,7 @@ assert.ok(w.document.querySelector(".source [role=progressbar]"));
 assert.deepEqual([opened, removed], [1, 1]);
 assert.equal(li.location.search, "?keywords=test&currentJobId=42");
 w.document.querySelector("dialog[open]").close();
-jobTab.close();
+
 console.log(
   "Verified click-only background lookup while the search is running",
 );
@@ -202,14 +202,11 @@ link.addEventListener("click", (e) => e.preventDefault());
 link.click();
 await new Promise((resolve) => setTimeout(resolve, 20));
 assert.equal(w.document.querySelector("dialog[open]"), null);
-li.document.querySelector('[componentkey$="-55"] [role=button]').onclick =
-  () => {
-    li.history.pushState(null, "", "?keywords=test&start=25&currentJobId=55");
-    li.document.body.insertAdjacentHTML(
-      "beforeend",
-      '<section><div><h1><a href="/jobs/view/55/">Designer</a></h1></div><p>Posted 3 hours ago</p></section><section><div><h2>About the job</h2></div>Design tools</section>',
-    );
-  };
+li.history.pushState(null, "", "?keywords=test&start=350&currentJobId=55");
+li.document.body.innerHTML = "<p>242 results</p><h2>No results found</h2>";
+jobTab.history.pushState(null, "", "/jobs/view/55/");
+jobTab.document.body.innerHTML =
+  "<section><div><h2>About the job</h2></div><p>Design tools</p></section>";
 row.querySelector("td:nth-child(2)").click();
 await until(() => w.document.querySelector("dialog[open] .description"));
 assert.match(
@@ -220,6 +217,10 @@ assert.equal(sent.length, 0);
 console.log(
   "Verified rolling filters, independent controls and automatic row description",
 );
+assert.deepEqual([opened, removed], [2, 2]);
+assert.equal(li.location.search, "?keywords=test&start=350&currentJobId=55");
+jobTab.close();
+console.log("Verified idle lookup from an empty stale search page");
 console.log("Verified dashboard logo, share buttons and description drawer");
 w.document
   .querySelector("dialog:not(.setup)")

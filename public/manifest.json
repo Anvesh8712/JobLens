@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "JobLens",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "optional_host_permissions": [
     "https://api2.cursor.sh/*",
     "https://www.linkedin.com/*"

@@ -201,15 +201,7 @@ export function inspect(action: string, expected: string, page: string) {
   );
   if (action && page !== offset)
     return { error: "Page changed during collection." };
-  if (/^select:\d+:\d+$/.test(action)) {
-    const [, id, start] = action.split(":");
-    const target = new URL(location.href);
-    target.searchParams.set("currentJobId", id);
-    target.searchParams.set("start", start);
-    for (const name of ["trackingId", "refId", "eBP"])
-      target.searchParams.delete(name);
-    location.assign(target.href);
-  } else if (action === "first") {
+  if (action === "first") {
     const first = new URL(location.href);
     for (const name of ["start", "currentJobId", "trackingId", "refId", "eBP"])
       first.searchParams.delete(name);

@@ -3,7 +3,7 @@ import { read, wait, type Collector } from "./collector";
 
 export const linkedinAccess = { origins: ["https://www.linkedin.com/*"] };
 export const needAccess =
-  "Allow LinkedIn access to load this description while collection continues. JobLens uses one temporary tab for the selected job.";
+  "The search panel has no matching description. Allow LinkedIn access to read this listing in a temporary tab.";
 let nextOpen = 0;
 export async function backgroundDetail(
   id: string,
@@ -22,23 +22,45 @@ export async function backgroundDetail(
     throw e;
   });
   if (current.detail?.id === id && current.detail.description) return current;
+  return directDetail(id, signal, sleep, work);
+}
+export async function directDetail(
+  id: string,
+  signal: AbortSignal,
+  sleep = wait,
+  work?: Collector,
+): Promise<Snapshot> {
+  if (!/^\d+$/.test(id)) throw Error("Invalid job ID");
+  let blocked = false;
+  const stop = (message: string): never => {
+    blocked = true;
+    work?.block(message);
+    throw Error(message);
+  };
+  if (!globalThis.chrome?.permissions)
+    throw Error("No matching description. Reopen JobLens from LinkedIn.");
   if (!(await chrome.permissions.contains(linkedinAccess)))
     throw Error(needAccess);
   if (nextOpen > Date.now()) await sleep(nextOpen - Date.now());
   signal.throwIfAborted();
-  if (work.stopped) throw Error("Collection stopped.");
+  if (work?.stopped) throw Error("Collection stopped.");
   const url = "https://www.linkedin.com/jobs/view/" + id + "/";
   nextOpen = Date.now() + 9000;
   const tabId = (await chrome.tabs.create({ active: false, url })).id;
   if (!tabId) throw Error("Could not open LinkedIn.");
   const matches = (tab: chrome.tabs.Tab) =>
-    tab.url?.split(/[?#]/)[0].replace(/\/$/, "") === url.slice(0, -1);
+    !!tab.url &&
+    new RegExp(
+      "^https://www\\.linkedin\\.com/jobs/view/(?:[^/?#]*-)?" +
+        id +
+        "/?(?:[?#]|$)",
+    ).test(tab.url);
   try {
     for (let attempt = 0; attempt < 15; attempt++) {
       await sleep(1000);
       signal.throwIfAborted();
       const tab = await chrome.tabs.get(tabId);
-      if (tab.status !== "complete") continue;
+      if (!matches(tab) && tab.status !== "complete") continue;
       if (!matches(tab))
         return stop("LinkedIn redirected the job tab. Collection stopped.");
       const [{ result }] = await chrome.scripting.executeScript({
@@ -59,7 +81,8 @@ export async function backgroundDetail(
       !tab.active &&
       !tab.pendingUrl &&
       matches(tab) &&
-      !work.restriction
+      !blocked &&
+      !work?.restriction
     )
       await chrome.tabs.remove(tabId).catch(() => {});
   }

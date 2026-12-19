@@ -13,7 +13,11 @@ const page = () => inspect("", "", "") as Snapshot;
 beforeEach(async () => {
   await jobs.clear();
   document.body.innerHTML = ai;
-  history.replaceState(null, "", "?keywords=dev&currentJobId=42");
+  history.replaceState(
+    null,
+    "",
+    "/jobs/search-results/?keywords=dev&currentJobId=42",
+  );
   HTMLElement.prototype.scrollIntoView = vi.fn();
 });
 test("AI title and panel-only repost matched by ID", async () => {
@@ -471,4 +475,54 @@ test("opens a separate tab only for the requested job and closes it after readin
   } finally {
     vi.unstubAllGlobals();
   }
+});
+test("idle lookup uses the job URL when a saved offset exceeds the live result count", async () => {
+  await save({ ...page(), offset: "350" }, "old");
+  const job = (await jobs.get("43"))!;
+  history.pushState(null, "", "?currentJobId=43&start=350");
+  document.body.innerHTML = "<p>242 results</p><h2>No results found</h2>";
+  const scan = vi.fn(async () => page());
+  const url = "https://www.linkedin.com/jobs/view/43/";
+  const create = vi.fn(async () => ({ id: 22 }));
+  const remove = vi.fn(async () => {});
+  vi.stubGlobal("chrome", {
+    permissions: {
+      contains: vi.fn().mockResolvedValueOnce(false).mockResolvedValue(true),
+    },
+    tabs: {
+      create,
+      remove,
+      get: async () => ({ url, status: "loading", active: false }),
+    },
+    scripting: {
+      executeScript: async ({ func, args }: any) => {
+        history.pushState(null, "", url);
+        document.body.innerHTML =
+          "<section><div><h2>About the job</h2></div><p>Actual job description</p></section>";
+        return [{ result: func(...args) }];
+      },
+    },
+  });
+  try {
+    await expect(loadDescription(job, scan, async () => {})).rejects.toThrow(
+      needAccess,
+    );
+    expect(create).not.toHaveBeenCalled();
+    await loadDescription(job, scan, async () => {});
+    expect(scan.mock.calls).toEqual([[], []]);
+    expect(create).toHaveBeenCalledExactlyOnceWith({ active: false, url });
+    expect(remove).toHaveBeenCalledWith(22);
+    expect((await jobs.get("43"))?.description).toBe("Actual job description");
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+test("access restriction cannot trigger a direct fallback", async () => {
+  await save(page(), "one");
+  const job = (await jobs.get("43"))!;
+  await expect(
+    loadDescription(job, async () => {
+      throw Error("Access restriction detected");
+    }),
+  ).rejects.toThrow("Access restriction");
 });
