@@ -1,0 +1,128 @@
+import { JSDOM } from "jsdom";
+import { indexedDB, IDBKeyRange } from "fake-indexeddb";
+import { readFileSync as read } from "node:fs";
+import assert from "node:assert/strict";
+const html = read("dist/index.html", "utf8");
+const dashboard = new JSDOM(html, {
+  url: "https://extension.test/index.html?tab=7",
+  runScripts: "outside-only",
+});
+const fixture = read("tests/ai.html", "utf8");
+const source = new JSDOM(fixture, {
+  url: "https://www.linkedin.com/jobs/search-results/?keywords=test&currentJobId=42",
+  runScripts: "outside-only",
+});
+const w = dashboard.window,
+  li = source.window;
+li.HTMLElement.prototype.scrollIntoView = () => {};
+li.document.querySelector("button").onclick = () => {
+  li.history.pushState(null, "", "?keywords=test&start=25");
+  li.document.body.innerHTML = fixture
+    .split("<button>")[0]
+    .replace("ref-42", "ref-55")
+    .replaceAll("Engineer", "Designer");
+};
+Object.assign(w, {
+  indexedDB,
+  IDBKeyRange,
+  structuredClone,
+  chrome: {
+    permissions: { request: async () => true, contains: async () => true },
+    scripting: {
+      executeScript: async ({ func, args }) => [
+        { result: li.eval("(" + func.toString() + ")")(...args) },
+      ],
+    },
+  },
+});
+w.navigator.locks = { request: async (name, opts, callback) => callback({}) };
+const timer = w.setTimeout.bind(w);
+w.setTimeout = (fn, ms, ...args) => timer(fn, Math.min(ms, 10), ...args);
+w.eval(read("dist/" + html.match(/src="([^"]+\.js)"/)[1], "utf8"));
+async function until(check) {
+  for (let i = 0; i < 150; i++) {
+    if (check()) return;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  throw Error(w.document.body.textContent.slice(-800));
+}
+await until(() => w.document.querySelector(".primary"));
+w.document.querySelector(".primary").click();
+await until(() => w.document.body.textContent.includes("2 pages · 3 jobs"));
+assert.deepEqual(
+  [...w.document.querySelectorAll("tbody .jobTitle")]
+    .map((a) => a.textContent)
+    .sort(),
+  ["Designer", "Developer"],
+);
+console.log(
+  "Bundled dashboard passed two-page smoke test with serialized adapter, repeated ID and hidden repost",
+);
+w.HTMLDialogElement.prototype.showModal = function () {
+  this.open = true;
+};
+w.HTMLDialogElement.prototype.close = function () {
+  this.open = false;
+  this.dispatchEvent(new w.Event("close"));
+};
+const sent = [];
+w.fetch = async (url, options) => {
+  sent.push({ url, options });
+  return { ok: true, status: 202 };
+};
+w.document.querySelector("header button").click();
+const example =
+  "https://api2.cursor.sh/automations/webhook/00000000-0000-4000-8000-000000000000";
+w.document.querySelector(".setup input[type=url]").value = example;
+w.document.querySelector(".setup input[type=password]").value =
+  "Bearer mock-test-key";
+w.document.querySelector(".setup .primary").click();
+await until(
+  () =>
+    w.document.querySelector("header button").textContent === "Grok settings",
+);
+assert.equal(sent.length, 0);
+assert.equal(w.document.querySelectorAll("tbody .share").length, 2);
+assert.equal(w.document.querySelectorAll("tbody img.logo").length, 1);
+w.document.querySelector("tbody .jobTitle").click();
+await until(() => w.document.querySelector("dialog[open]"));
+assert.ok(
+  w.document
+    .querySelector("dialog:not(.setup)")
+    .textContent.includes("Load description"),
+);
+console.log("Verified dashboard logo, share buttons and description drawer");
+w.document
+  .querySelector("dialog:not(.setup)")
+  .dispatchEvent(new w.Event("close"));
+await until(() => !w.document.querySelector("dialog:not(.setup)"));
+const filter = w.document.querySelector('select[aria-label="repost"]');
+filter.value = "All listings";
+filter.dispatchEvent(new w.Event("change", { bubbles: true }));
+await until(() => w.document.querySelectorAll(".jobTitle").length === 3);
+Array.from(w.document.querySelectorAll(".jobTitle"))
+  .find((x) => x.textContent === "Engineer")
+  .click();
+await until(() => w.document.querySelector("dialog .description"));
+assert.match(
+  w.document.querySelector("dialog .description").textContent,
+  /Build tools/,
+);
+console.log("Verified saved description in production drawer");
+w.document.querySelector("dialog[open] .delivery button").click();
+await until(
+  () =>
+    w.document.querySelector("dialog[open] .delivery button").textContent ===
+    "Accepted",
+);
+assert.equal(sent.length, 1);
+assert.equal(sent[0].url, example);
+assert.equal(sent[0].options.headers.Authorization, "Bearer mock-test-key");
+assert.equal(JSON.parse(sent[0].options.body).title, "Engineer");
+assert.equal(
+  w.document.querySelector("dialog[open] .delivery button").disabled,
+  true,
+);
+console.log("Verified local key setup, mocked webhook and accepted state");
+w.close();
+li.close();

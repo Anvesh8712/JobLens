@@ -1,0 +1,301 @@
+// @vitest-environment jsdom
+// @vitest-environment-options {"url":"https://www.linkedin.com/jobs/search-results/?keywords=dev&currentJobId=42"}
+import "fake-indexeddb/auto";
+import { test, expect, beforeEach, vi } from "vitest";
+import ai from "./ai.html?raw";
+import classic from "./classic.html?raw";
+import { inspect, type Snapshot } from "../src/adapter";
+import { Collector, read } from "../src/collector";
+import { jobs, save } from "../src/history";
+import { matches, defaults } from "../src/filter";
+import { duplicates } from "../src/duplicates";
+const page = () => inspect("", "", "") as Snapshot;
+beforeEach(async () => {
+  await jobs.clear();
+  document.body.innerHTML = ai;
+  history.replaceState(null, "", "?keywords=dev&currentJobId=42");
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+});
+test("AI title and panel-only repost matched by ID", async () => {
+  await save(page(), "one");
+  expect(await jobs.get("42")).toMatchObject({
+    title: "Engineer",
+    company: "Acme",
+    repost: "Reposted",
+  });
+  expect(await jobs.get("43")).toMatchObject({
+    repost: "Unverified",
+    promoted: true,
+  });
+});
+test("classic card and normalized cross-ID suspicion", async () => {
+  await save(page(), "one");
+  document.body.innerHTML = classic;
+  await save(page(), "two");
+  const all = await jobs.toArray();
+  expect(await jobs.get("44")).toMatchObject({
+    applied: true,
+    posted: Date.parse("2026-12-18"),
+  });
+  expect(duplicates(all).get("44")).toBe("42");
+  all[2].description = "Different work";
+  expect(duplicates(all).size).toBe(0);
+  all[2].description = "ABOUT THE JOB Build tools";
+  all[0].description = "About the job: build tools.";
+  expect(duplicates(all).size).toBe(1);
+});
+test("unknown included, optional filters and exclusions", async () => {
+  await save(page(), "one");
+  const [a, b] = await jobs.toArray();
+  expect(matches(a, defaults, "one", false)).toBe(false);
+  expect(matches(b, defaults, "one", true)).toBe(true);
+  for (const patch of [
+    { promoted: true },
+    { excludeCompanies: "alpha, BETA" },
+    { excludeTitles: "dev" },
+    { suspected: true },
+    { seen: "Previously seen" },
+  ])
+    expect(matches(b, { ...defaults, ...patch }, "one", true)).toBe(false);
+});
+test("actual Next click accumulates pages and preserves history", async () => {
+  document.querySelector("button")!.onclick = () => {
+    history.pushState(null, "", "?keywords=dev&start=25");
+    document.body.innerHTML = ai
+      .split("<button>")[0]
+      .replace("ref-42", "ref-99");
+  };
+  const c = new Collector(
+    "one",
+    () => {},
+    async (...args) =>
+      inspect(args[0] || "", args[1] || "", args[2] || "") as Snapshot,
+    async () => {},
+  );
+  await c.collect(false, false);
+  expect([c.pages, c.repeats, await jobs.count()]).toEqual([2, 1, 3]);
+  const old = await jobs.get("43");
+  await jobs.update("43", { status: "Interested" });
+  await save(page(), "two");
+  expect(await jobs.get("43")).toMatchObject({
+    firstSeen: old!.firstSeen,
+    firstRun: "one",
+    lastRun: "two",
+    status: "Interested",
+  });
+});
+test("restrictions prevent navigation", () => {
+  document.body.append("Too many requests");
+  expect(inspect("next", "", "0").error).toMatch(/restriction/);
+});
+test("filter changes prevent navigation", () =>
+  expect(inspect("next", "wrong", "0").error).toMatch(/filters/));
+test("stop while paused prevents collection", async () => {
+  const c = new Collector(
+    "test",
+    () => {},
+    read,
+    async () => {
+      c.stopped = true;
+    },
+  );
+  c.paused = true;
+  await expect(c.collect(false, false)).rejects.toThrow("Stopped");
+});
+test("restart from page one and check a second panel", async () => {
+  history.replaceState(null, "", "?keywords=dev&currentJobId=42&start=50");
+  document.querySelector("button")!.remove();
+  const actions: string[] = [];
+  const c = new Collector(
+    "fresh",
+    () => {},
+    async (action = "", key = "", offset = "") => {
+      actions.push(action);
+      const before = inspect("", key, "") as Snapshot;
+      if (action === "first")
+        history.pushState(null, "", "?keywords=dev&currentJobId=42");
+      if (action === "43") {
+        history.pushState(null, "", "?keywords=dev&currentJobId=43");
+        document.querySelector("a")!.href = "/jobs/view/43/";
+      }
+      return before;
+    },
+    async () => {},
+  );
+  await c.collect(false, true, true);
+  expect(actions.filter((a) => a === "first" || a === "43")).toEqual([
+    "first",
+    "43",
+  ]);
+  expect((await jobs.get("43"))?.repost).toBe("Reposted");
+});
+test("manual collection never scrolls or clicks", async () => {
+  const scan = vi.fn(async () => page());
+  await new Collector(
+    "manual",
+    () => {},
+    scan,
+    async () => {},
+  ).collect(true, false);
+  expect(scan).toHaveBeenCalledExactlyOnceWith("", "", "");
+  expect(await jobs.count()).toBe(2);
+});
+import { loadDescription } from "../src/details";
+import { grokLink } from "../src/share";
+test("stores company logos and readable descriptions and retains them on refresh", async () => {
+  document.querySelector("section:last-child")!.append("\n\nDesign systems");
+  await save(page(), "one");
+  const first = await jobs.get("42");
+  expect(first?.logo).toContain("media.licdn.com");
+  expect(first?.description).toMatch(/Build tools\s*\n\nDesign systems/);
+  document.querySelector("img")!.src = "https://example.org/company-logo";
+  document.querySelector("section:last-child")!.remove();
+  expect(page().rows[0].logo).toBe("");
+  await save(page(), "two");
+  expect((await jobs.get("42"))?.description).toBe(first?.description);
+  expect((await jobs.get("42"))?.logo).toBe(first?.logo);
+});
+test("only stores matching on-demand descriptions and preserves status", async () => {
+  await save(page(), "one");
+  await jobs.update("43", { status: "Interested" });
+  const job = (await jobs.get("43"))!;
+  await expect(
+    loadDescription(
+      job,
+      async () => page(),
+      async () => {},
+    ),
+  ).rejects.toThrow("matching");
+  expect((await jobs.get("43"))?.description).toBe("");
+  const refreshed = {
+    ...page(),
+    detail: {
+      id: "43",
+      description: "Work with us",
+      labels: "Reposted 1 hour ago",
+    },
+  };
+  const scan = vi
+    .fn()
+    .mockResolvedValueOnce(page())
+    .mockResolvedValueOnce(page())
+    .mockResolvedValue(refreshed);
+  await loadDescription(job, scan, async () => {});
+  expect(await jobs.get("43")).toMatchObject({
+    description: "Work with us",
+    status: "Interested",
+    repost: "Reposted",
+    firstRun: "one",
+  });
+});
+test("Grok shares only a canonical application request with the configured bot", () => {
+  const link = new URL(grokLink("42", "https://x.ai/bot/example?ignored=true"));
+  expect(link.protocol).toBe("grokbot:");
+  expect(link.searchParams.get("id")).toBe("example");
+  expect(link.searchParams.get("text")).toBe(
+    "Please apply to this job using my usual application workflow. https://www.linkedin.com/jobs/view/42/",
+  );
+  expect(new URL(grokLink("42")).searchParams.has("id")).toBe(false);
+  expect(() => grokLink("42&text=other")).toThrow();
+});
+import {
+  settings,
+  deliveries,
+  sendJob,
+  parseKey,
+  parseEndpoint,
+} from "../src/webhook";
+const endpoint =
+  "https://api2.cursor.sh/automations/webhook/00000000-0000-4000-8000-000000000000";
+test("only accepts routine URLs on the exact HTTPS host", () => {
+  expect(parseEndpoint(endpoint + "/")).toBe(endpoint);
+  for (const invalid of [
+    endpoint + "?redirect=x",
+    endpoint.replace("https", "http"),
+    endpoint.replace(".sh/", ".sh.example.com/"),
+    endpoint + "#token",
+    "",
+  ])
+    expect(() => parseEndpoint(invalid)).toThrow();
+});
+test("a legacy key alone cannot send to a new routine", async () => {
+  await settings.delete("endpoint");
+  await settings.put("legacy", "key");
+  const post = vi.fn();
+  await expect(sendJob("42", vi.fn(), post)).rejects.toThrow(/URL/);
+  expect(post).not.toHaveBeenCalled();
+});
+beforeEach(async () => {
+  await deliveries.clear();
+  await settings.clear();
+  await settings.put(endpoint, "endpoint");
+});
+test("key or full header is normalized without accepting header injection", () => {
+  for (const value of [
+    "abc-123",
+    "Bearer abc-123",
+    "Authorization: Bearer abc-123",
+  ])
+    expect(parseKey(value)).toBe("abc-123");
+  expect(() => parseKey("abc\nInjected: value")).toThrow();
+});
+test("sends exactly four fields once and leaves application status intact", async () => {
+  await save(page(), "one");
+  const post = vi.fn().mockResolvedValue({ ok: true, status: 202 });
+  await settings.put("fake-test", "key");
+  await sendJob("42", vi.fn(), post);
+  expect(post).toHaveBeenCalledWith(
+    endpoint,
+    expect.objectContaining({
+      method: "POST",
+      redirect: "error",
+      credentials: "omit",
+      headers: {
+        Authorization: "Bearer fake-test",
+        "Content-Type": "application/json",
+      },
+    }),
+  );
+  expect(JSON.parse(post.mock.calls[0][1].body)).toEqual({
+    url: "https://www.linkedin.com/jobs/view/42/",
+    title: "Engineer",
+    company: "Acme",
+    description: "Build tools",
+  });
+  expect((await jobs.get("42"))?.status).toBe("Unread");
+  await expect(sendJob("42", vi.fn(), post, true)).rejects.toThrow();
+  expect(post).toHaveBeenCalledTimes(1);
+});
+test("missing key, description or applied job blocks sending", async () => {
+  await save(page(), "one");
+  const post = vi.fn();
+  await expect(sendJob("42", vi.fn(), post)).rejects.toThrow(/key/);
+  await settings.put("fake", "key");
+  await expect(sendJob("43", vi.fn(), post)).rejects.toThrow(/description/);
+  await jobs.update("42", { status: "Applied" });
+  await expect(sendJob("42", vi.fn(), post)).rejects.toThrow(/applied/);
+  expect(post).not.toHaveBeenCalled();
+});
+test("loads missing description and handles rejected and uncertain deliveries", async () => {
+  await save(page(), "one");
+  await settings.put("fake", "key");
+  const post = vi
+    .fn()
+    .mockResolvedValueOnce({ ok: false, status: 401 })
+    .mockRejectedValueOnce(Error("timeout"));
+  await sendJob(
+    "43",
+    async (j) => {
+      await jobs.update(j.id, { description: "Full description" });
+    },
+    post,
+  );
+  expect(JSON.parse(post.mock.calls[0][1].body).description).toBe(
+    "Full description",
+  );
+  expect((await deliveries.get("43"))?.state).toBe("Failed");
+  await sendJob("43", vi.fn(), post);
+  expect((await deliveries.get("43"))?.state).toBe("Check Grok");
+  await expect(sendJob("43", vi.fn(), post)).rejects.toThrow();
+  expect(post).toHaveBeenCalledTimes(2);
+});
