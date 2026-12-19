@@ -23,6 +23,17 @@ export class Collector {
   paused = false;
   stopped = false;
   pages = 0;
+  processed = 0;
+  total?: number;
+  private initialOffset?: number;
+  private morePages = false;
+  get progressTotal() {
+    return this.total &&
+      this.processed <= this.total &&
+      (!this.morePages || this.processed < this.total)
+      ? this.total
+      : undefined;
+  }
   emptySearch = false;
   ids = new Set<string>();
   repeats = 0;
@@ -89,6 +100,10 @@ export class Collector {
       }
       if (visited.has(page.offset)) return "Stopped · Page did not advance";
       offset = page.offset;
+      this.initialOffset ??= Number(offset);
+      if (!manual && page.total && page.total > this.initialOffset)
+        this.total = page.total - this.initialOffset;
+      this.report("Loading page " + (this.pages + 1));
       visited.add(offset);
       const rows = new Map(page.rows.map((r) => [r.id, r]));
       function merge(p: Snapshot) {
@@ -117,11 +132,17 @@ export class Collector {
         this.ids.add(id);
       }
       this.pages++;
+      if (!verify || manual) this.processed += rows.size;
+      this.morePages = page.next;
       this.report("Page saved");
       if (manual) return "Page added";
       if (verify) {
         for (const row of rows.values()) {
-          if (page.detail?.id === row.id && page.detail.description) continue;
+          if (page.detail?.id === row.id && page.detail.description) {
+            this.processed++;
+            this.report("Description checked · " + this.processed);
+            continue;
+          }
           this.report("Checking " + row.title);
           await this.checkpoint(6500);
           await request(row.id);
@@ -139,6 +160,8 @@ export class Collector {
           if (detail.detail?.id !== row.id)
             throw Error("Could not match detail panel. Stopped.");
           await save({ ...detail, rows: [row] }, this.run);
+          this.processed++;
+          this.report("Description checked · " + this.processed);
         }
       }
       if (!page.next) return "No next page detected";

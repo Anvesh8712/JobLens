@@ -1,3 +1,4 @@
+import { Progress } from "./progress";
 import { GrokProvider, GrokSettings } from "./grok";
 import { useEffect, useState, useMemo } from "react";
 import { createRoot } from "react-dom/client";
@@ -301,6 +302,14 @@ function App() {
                 </>
               )}
             </div>
+            {work && (
+              <Progress
+                label="Search results processed"
+                done={work.processed}
+                total={work.progressTotal}
+                paused={work.paused || work.stopped}
+              />
+            )}
             <div className="options">
               <label className="toggle">
                 <input

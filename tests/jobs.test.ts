@@ -367,3 +367,29 @@ test("slow cards are collected and an all-repeat subset ends pagination", async 
     1, 1, 2, 1, 2,
   ]);
 });
+test("result totals accept thousands separators and ignore lower bounds", () => {
+  document.body.insertAdjacentHTML("afterbegin", "<p>1,210 results</p>");
+  expect(page().total).toBe(1210);
+  document.querySelector("p")!.textContent = "1,000+ results";
+  expect(page().total).toBeUndefined();
+});
+test("progress accounts for starting offset and waits for detail checks", async () => {
+  const original = page();
+  const states: number[] = [];
+  const collector: Collector = new Collector(
+    "progress",
+    () => states.push(collector.processed),
+    async () => ({
+      ...original,
+      rows: [original.rows[0]],
+      total: 26,
+      offset: "25",
+      next: false,
+      slots: 0,
+    }),
+    async () => {},
+  );
+  await collector.collect(false, true);
+  expect(collector.progressTotal).toBe(1);
+  expect(states.slice(-2)).toEqual([0, 1]);
+});

@@ -10,6 +10,8 @@ A local Manifest V3 extension that gathers LinkedIn Jobs results into one search
 
 ## Collect
 
+The progress bar counts processed result cards against LinkedIn’s reported total, starting at the selected page. With detail checks enabled, cards count as processed after checking. Repeated cards count toward progress while the job count stays unique. An animated bar indicates loading when a reliable total is unavailable or when opening an uncached description.
+
 JobLens stops on a LinkedIn no-results message, a page that fails to advance, or a page with no additional job IDs in this run. Blank pages get eight seconds to load. Dashboard filters and previous searches do not stop pagination. Already saved pages remain available.
 
 - **Start** creates a new collection once a page is saved. Starting from page 1 is enabled by default. On later pages this reloads the search without its pagination, selected listing and associated tracking fields. Turn it off to start at your current page. JobLens uses LinkedIn's own Next button, checks for changed filters and accumulates rows by ID across pages. It moves the source tab through results. Keep both tabs open, avoid changing the search and disable other job-hiding extensions if results look incomplete.
@@ -60,7 +62,7 @@ Use Node 22 and npm. Run `npm ci`, `npm test` and `npm run build`. Reload JobLen
 
 - src/adapter.ts is the self-contained DOM adapter serialized into the active tab. src/collector.ts controls timing and pagination. classify.ts, duplicates.ts, history.ts and filter.ts handle records. main.tsx and style.css implement the dashboard.
 - The activeTab and scripting permissions restrict inspection to user-invoked tabs. The action worker opens the dashboard. The dashboard drives collection and stores data. LinkedIn's normal page loads, scrolling and card interactions can generate LinkedIn traffic. The optional Grok permission allows a user-triggered POST to the configured routine.
-- Twenty-two Vitest tests use mocked HTML and fake IndexedDB. The build type-checks, bundles, checks manifest and referenced assets, then runs smoke.mjs against the production JavaScript in jsdom with simulated Chrome scripting, locks, timing and IndexedDB. It checks that Next merges two pages, collapses a repeated ID and filters a panel-only repost.
+- Twenty-four Vitest tests use mocked HTML and fake IndexedDB. The build type-checks, bundles, checks manifest and referenced assets, then runs smoke.mjs against the production JavaScript in jsdom with simulated Chrome scripting, locks, timing and IndexedDB. It checks that Next merges two pages, collapses a repeated ID and filters a panel-only repost.
 - For a live check, use a small multi-page search. Compare IDs from two pages against a JSON export with All listings selected and optional filters cleared. Confirm progress, pause/resume, then revisit an ID after restarting Chrome to check first-seen and status retention.
 
 ## Compatibility limits

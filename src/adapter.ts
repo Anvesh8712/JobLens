@@ -50,6 +50,12 @@ export function inspect(action: string, expected: string, page: string) {
     return {
       error: "Access restriction or verification detected. Collection stopped.",
     };
+  const count = all(
+    '.jobs-search-results-list__subtitle,.jobs-search-results-list__text,h1,h2,[role="status"],p,span',
+  ).find(
+    (el) => el.childElementCount < 3 && /^([\d,]+) results?$/i.test(txt(el)),
+  );
+  const total = count ? parseInt(txt(count).replaceAll(",", "")) : undefined;
   const empty = all(
     'h1,h2,h3,[role="status"],.jobs-search-no-results-banner,[componentkey="SearchResultsMainContent"] p',
   ).some(
@@ -206,6 +212,7 @@ export function inspect(action: string, expected: string, page: string) {
     key,
     offset,
     empty,
+    total,
     rows,
     detail,
     slots: all(

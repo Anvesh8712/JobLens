@@ -1,3 +1,4 @@
+import { Progress } from "./progress";
 import { useEffect, useRef, useState } from "react";
 import { X, ExternalLink } from "lucide-react";
 import type { Job } from "./classify";
@@ -164,9 +165,13 @@ export function Details({
                 </button>
               </>
             ) : (
-              <p role="status">
-                Loading description from LinkedIn… This may mark the job viewed.
-              </p>
+              <>
+                <Progress label="Loading job description" />
+                <p role="status">
+                  Loading description from LinkedIn… This may mark the job
+                  viewed.
+                </p>
+              </>
             )}
           </>
         )}

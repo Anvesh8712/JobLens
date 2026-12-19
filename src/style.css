@@ -410,3 +410,46 @@ button.share:disabled {
 tbody tr {
   cursor: pointer;
 }
+.progress {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 12px 0 6px;
+  color: #087967;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.track {
+  flex: 1;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 8px;
+  background: #e1eeef;
+}
+.track > div {
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #087967, #21b8a3);
+}
+.fill {
+  transition: width 0.35s ease;
+}
+.sweep {
+  width: 34%;
+  animation: sweep 1.55s ease-in-out infinite alternate;
+}
+@keyframes sweep {
+  to {
+    transform: translateX(195%);
+  }
+}
+.paused .track > div {
+  animation-play-state: paused;
+  background: #8696aa;
+}
+@media (prefers-reduced-motion: reduce) {
+  .track > div {
+    animation: none;
+    transition: none;
+  }
+}

@@ -64,8 +64,23 @@ async function until(check) {
   throw Error(w.document.body.textContent.slice(-800));
 }
 await until(() => w.document.querySelector(".primary"));
+li.document.body.insertAdjacentHTML("afterbegin", "<p>4 results</p>");
+const progressValues = [];
+const observer = new w.MutationObserver(() => {
+  const bar = w.document.querySelector(".source [role=progressbar]");
+  if (bar) progressValues.push(bar.getAttribute("aria-valuenow"));
+});
+observer.observe(w.document.body, {
+  childList: true,
+  attributes: true,
+  subtree: true,
+});
 w.document.querySelector(".primary").click();
 await until(() => w.document.body.textContent.includes("2 pages · 3 jobs"));
+observer.disconnect();
+assert.ok(progressValues.includes("50"));
+assert.equal(w.document.querySelector(".source [role=progressbar]"), null);
+console.log("Verified live progress and removal after completion");
 assert.deepEqual(
   [...w.document.querySelectorAll("tbody .jobTitle")]
     .map((a) => a.textContent)
