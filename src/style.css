@@ -406,3 +406,7 @@ button.share:disabled {
   color: #526780;
   background: #eff3f8;
 }
+
+tbody tr {
+  cursor: pointer;
+}

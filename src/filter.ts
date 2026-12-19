@@ -1,4 +1,12 @@
 import type { Job } from "./classify";
+export const postingHours: Record<string, number> = {
+  "4 hours": 4,
+  "6 hours": 6,
+  "1 day": 24,
+  "3 days": 72,
+  "7 days": 168,
+  "30 days": 720,
+};
 export const defaults = {
   search: "",
   title: "",
@@ -21,6 +29,7 @@ export function matches(
   f: typeof defaults,
   run: string,
   duplicate: boolean,
+  now = Date.now(),
 ) {
   const has = (s: string, q: string) =>
     s.toLowerCase().includes(q.trim().toLowerCase());
@@ -34,7 +43,9 @@ export function matches(
     !exclude(j.company, f.excludeCompanies) &&
     !exclude(j.title, f.excludeTitles) &&
     (f.days === "Any time" ||
-      j.posted >= Date.now() - parseInt(f.days) * 86400000) &&
+      (j.posted > 0 &&
+        j.posted <= now &&
+        now - j.posted <= postingHours[f.days] * 3600000)) &&
     (f.seen === "Any history" || (f.seen === "New") === (j.firstRun === run)) &&
     (f.repost === "All listings" ||
       (f.repost === "Hide reposts"

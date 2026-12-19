@@ -301,3 +301,21 @@ test("loads missing description and handles rejected and uncertain deliveries", 
   await expect(sendJob("43", vi.fn(), post)).rejects.toThrow();
   expect(post).toHaveBeenCalledTimes(2);
 });
+test("rolling posting windows include exact boundaries and exclude older or unknown dates", async () => {
+  await save(page(), "one");
+  const job = (await jobs.get("43"))!;
+  const now = Date.now();
+  const included = (days: string, posted: number) =>
+    matches({ ...job, posted }, { ...defaults, days }, "one", false, now);
+  for (const [days, hours] of [
+    ["4 hours", 4],
+    ["6 hours", 6],
+    ["1 day", 24],
+  ] as const) {
+    const boundary = now - hours * 3600000;
+    expect(included(days, boundary)).toBe(true);
+    expect(included(days, boundary - 1)).toBe(false);
+    expect(included(days, 0)).toBe(false);
+  }
+  expect(included("Any time", 0)).toBe(true);
+});

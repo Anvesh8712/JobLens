@@ -70,29 +70,31 @@ export function Details({
   close: () => void;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const [loading, setLoading] = useState(false),
-    [error, setError] = useState("");
+  const [attempt, retry] = useState(0);
+  const [error, setError] = useState("");
   useEffect(() => {
     dialog.current?.showModal();
   }, []);
-  async function load() {
-    setLoading(true);
+  useEffect(() => {
+    if (job.description || busy) return;
+    const controller = new AbortController();
+    const { signal } = controller;
     setError("");
-    try {
-      await navigator.locks.request(
-        "joblens",
-        { ifAvailable: true },
-        async (lock) => {
-          if (!lock) throw Error("Wait until collection finishes.");
-          await loadDescription(job);
-        },
-      );
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoading(false);
-    }
-  }
+    navigator.locks
+      .request("joblens", { signal }, async () => {
+        const latest = await jobs.get(job.id);
+        if (!latest || latest.description || signal.aborted) return;
+        await loadDescription(latest, async (...args) => {
+          signal.throwIfAborted();
+          return read(...args);
+        });
+      })
+      .catch((e) => {
+        if (!signal.aborted)
+          setError(e instanceof Error ? e.message : String(e));
+      });
+    return () => controller.abort();
+  }, [job.id, job.description, busy, attempt]);
   return (
     <dialog
       ref={dialog}
@@ -150,18 +152,22 @@ export function Details({
           <div className="description">{job.description}</div>
         ) : (
           <>
-            <p>
-              No description saved yet. Loading it selects this job in your
-              LinkedIn search tab and may mark it viewed.
-            </p>
-            <button disabled={busy || loading} onClick={load}>
-              {loading
-                ? "Loading…"
-                : busy
-                  ? "Collection in progress"
-                  : "Load description"}
-            </button>
-            {error && <p role="alert">{error}</p>}
+            {busy ? (
+              <p role="status">
+                The description will load when collection finishes.
+              </p>
+            ) : error ? (
+              <>
+                <p role="alert">{error}</p>
+                <button onClick={() => retry((n) => n + 1)}>
+                  Retry loading
+                </button>
+              </>
+            ) : (
+              <p role="status">
+                Loading description from LinkedIn… This may mark the job viewed.
+              </p>
+            )}
           </>
         )}
       </div>

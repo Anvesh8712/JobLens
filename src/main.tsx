@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { jobs } from "./history";
 import { duplicates } from "./duplicates";
-import { matches, defaults } from "./filter";
+import { matches, defaults, postingHours } from "./filter";
 import { Collector, read } from "./collector";
 import type { Job } from "./classify";
 import "./style.css";
@@ -96,6 +96,13 @@ function App() {
   useEffect(() => {
     localStorage.filters = JSON.stringify(f);
   }, [f]);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (f.days === "Any time") return;
+    const timer = setInterval(() => tick((t) => t + 1), 60000);
+    return () => clearInterval(timer);
+  }, [f.days]);
+  const now = Date.now();
   const activeJob = all.find((j) => j.id === selected);
   const dup = useMemo(() => duplicates(all), [all]);
   const list =
@@ -108,7 +115,7 @@ function App() {
     list.filter((j) => dup.has(j.id)).length,
   ];
   const rows = list
-    .filter((j) => matches(j, f, run, dup.has(j.id)))
+    .filter((j) => matches(j, f, run, dup.has(j.id), now))
     .sort((a, b) =>
       !a[field] || !b[field]
         ? b[field] - a[field]
@@ -199,13 +206,7 @@ function App() {
           ))}
           <label>
             Posted within
-            {select("days", [
-              "Any time",
-              "1 day",
-              "3 days",
-              "7 days",
-              "30 days",
-            ])}
+            {select("days", ["Any time", ...Object.keys(postingHours)])}
           </label>
           <label>
             Repost status
@@ -388,7 +389,19 @@ function App() {
                 </thead>
                 <tbody>
                   {rows.map((j) => (
-                    <tr key={j.id}>
+                    <tr
+                      key={j.id}
+                      onClick={(e) => {
+                        if (
+                          (e.target as Element).closest(
+                            "a,button,select,input,.delivery",
+                          ) ||
+                          window.getSelection()?.toString()
+                        )
+                          return;
+                        selectJob(j.id);
+                      }}
+                    >
                       <td>
                         <div className="identity">
                           <Logo job={j} />
@@ -472,7 +485,12 @@ function App() {
         </article>
       </main>
       {activeJob && (
-        <Details job={activeJob} busy={!!work} close={() => selectJob("")} />
+        <Details
+          key={activeJob.id}
+          job={activeJob}
+          busy={!!work}
+          close={() => selectJob("")}
+        />
       )}
     </GrokProvider>
   );

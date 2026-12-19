@@ -18,7 +18,9 @@ A local Manifest V3 extension that gathers LinkedIn Jobs results into one search
 
 ## Job descriptions, logos and Grok Bot
 
-Click a job title to read its saved description in the dashboard. Use the arrow beside the title to open LinkedIn. For a missing description, choose **Load description** after collection finishes. This uses your linked search tab and may change its page or mark a job viewed. Keep the original search open. Results from a different search, expired listings or delayed panels may be unavailable. The drawer shows up to 20,000 characters as rendered, so collapsed text may be incomplete.
+Click a job row or title to read its description. Saved descriptions appear immediately. Missing descriptions load automatically once collection is idle. Use the arrow beside the title to open LinkedIn. Automatic loading uses your linked search tab and may change its page or mark a job viewed. Keep the original search open. Results from a different search, expired listings or delayed panels may be unavailable. The drawer shows up to 20,000 characters as rendered, so collapsed text may be incomplete.
+
+**Posted within** includes rolling 4-hour and 6-hour windows that refresh every minute. These use LinkedIn posting times, which may be rounded. Jobs without known dates are excluded from time windows.
 
 Company logos load lazily from LinkedIn's media CDN with no referrer. Older jobs need another collection to pick up logos. Missing or expired images fall back to company initials. Logo URLs and internal page offsets are excluded from exports.
 
@@ -56,7 +58,7 @@ Use Node 22 and npm. Run `npm ci`, `npm test` and `npm run build`. Reload JobLen
 
 - src/adapter.ts is the self-contained DOM adapter serialized into the active tab. src/collector.ts controls timing and pagination. classify.ts, duplicates.ts, history.ts and filter.ts handle records. main.tsx and style.css implement the dashboard.
 - The activeTab and scripting permissions restrict inspection to user-invoked tabs. The action worker opens the dashboard. The dashboard drives collection and stores data. LinkedIn's normal page loads, scrolling and card interactions can generate LinkedIn traffic. The optional Grok permission allows a user-triggered POST to the configured routine.
-- Eighteen Vitest tests use mocked HTML and fake IndexedDB. The build type-checks, bundles, checks manifest and referenced assets, then runs smoke.mjs against the production JavaScript in jsdom with simulated Chrome scripting, locks, timing and IndexedDB. It checks that Next merges two pages, collapses a repeated ID and filters a panel-only repost.
+- Nineteen Vitest tests use mocked HTML and fake IndexedDB. The build type-checks, bundles, checks manifest and referenced assets, then runs smoke.mjs against the production JavaScript in jsdom with simulated Chrome scripting, locks, timing and IndexedDB. It checks that Next merges two pages, collapses a repeated ID and filters a panel-only repost.
 - For a live check, use a small multi-page search. Compare IDs from two pages against a JSON export with All listings selected and optional filters cleared. Confirm progress, pause/resume, then revisit an ID after restarting Chrome to check first-seen and status retention.
 
 ## Compatibility limits

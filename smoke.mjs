@@ -118,12 +118,40 @@ assert.equal(requested, 1);
 assert.equal(sent.length, 0);
 assert.equal(w.document.querySelectorAll("tbody .share").length, 2);
 assert.equal(w.document.querySelectorAll("tbody img.logo").length, 1);
-w.document.querySelector("tbody .jobTitle").click();
-await until(() => w.document.querySelector("dialog[open]"));
-assert.ok(
-  w.document
-    .querySelector("dialog:not(.setup)")
-    .textContent.includes("Load description"),
+const period = w.document.querySelector('select[aria-label="days"]');
+for (const value of ["4 hours", "6 hours", "Any time"]) {
+  period.value = value;
+  period.dispatchEvent(new w.Event("change", { bubbles: true }));
+  await until(
+    () =>
+      w.document.querySelectorAll("tbody tr").length ===
+      (value === "Any time" ? 2 : 1),
+  );
+}
+const row = w.document.querySelector("tbody tr");
+row.querySelector("select").click();
+const link = row.querySelector("a");
+link.addEventListener("click", (e) => e.preventDefault());
+link.click();
+await new Promise((resolve) => setTimeout(resolve, 20));
+assert.equal(w.document.querySelector("dialog[open]"), null);
+li.document.querySelector('[componentkey$="-55"] [role=button]').onclick =
+  () => {
+    li.history.pushState(null, "", "?keywords=test&start=25&currentJobId=55");
+    li.document.body.insertAdjacentHTML(
+      "beforeend",
+      '<section><div><h1><a href="/jobs/view/55/">Designer</a></h1></div><p>Posted 3 hours ago</p></section><section><div><h2>About the job</h2></div>Design tools</section>',
+    );
+  };
+row.querySelector("td:nth-child(2)").click();
+await until(() => w.document.querySelector("dialog[open] .description"));
+assert.match(
+  w.document.querySelector("dialog .description").textContent,
+  /Design tools/,
+);
+assert.equal(sent.length, 0);
+console.log(
+  "Verified rolling filters, independent controls and automatic row description",
 );
 console.log("Verified dashboard logo, share buttons and description drawer");
 w.document
