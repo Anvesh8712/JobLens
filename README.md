@@ -22,6 +22,10 @@ Click a job title to read its saved description in the dashboard. Use the arrow 
 
 Company logos load lazily from LinkedIn's media CDN with no referrer. Older jobs need another collection to pick up logos. Missing or expired images fall back to company initials. Logo URLs and internal page offsets are excluded from exports.
 
+### Troubleshooting Chrome permissions
+
+If Chrome reports “Only permissions specified in the manifest may be requested”, finish collection, open chrome://extensions and click the circular Reload icon on JobLens. Reopen the dashboard from the LinkedIn tab. Refreshing just the dashboard can leave an older manifest active. Keep the same installation to preserve history. Check that Chrome shows version 1.3.1 or later and that you loaded the correct dist folder. The settings screen also offers Reload JobLens when it detects an outdated manifest.
+
 ### One-click Apply with Grok
 
 1. Reload the unpacked extension on chrome://extensions after updating. Close old dashboards and reopen JobLens from LinkedIn.

@@ -235,6 +235,8 @@ test("key or full header is normalized without accepting header injection", () =
     "abc-123",
     "Bearer abc-123",
     "Authorization: Bearer abc-123",
+    '"Authorization: Bearer abc-123"',
+    "“Authorization: Bearer abc-123”",
   ])
     expect(parseKey(value)).toBe("abc-123");
   expect(() => parseKey("abc\nInjected: value")).toThrow();

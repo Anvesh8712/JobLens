@@ -22,12 +22,29 @@ li.document.querySelector("button").onclick = () => {
     .replace("ref-42", "ref-55")
     .replaceAll("Engineer", "Designer");
 };
+const manifest = JSON.parse(read("dist/manifest.json", "utf8"));
+let stale = true,
+  requested = 0,
+  reloaded = false;
 Object.assign(w, {
   indexedDB,
   IDBKeyRange,
   structuredClone,
   chrome: {
-    permissions: { request: async () => true, contains: async () => true },
+    runtime: {
+      getManifest: () => (stale ? { manifest_version: 3 } : manifest),
+      reload: () => {
+        reloaded = true;
+      },
+    },
+    permissions: {
+      request: async ({ origins }) => {
+        requested++;
+        assert.deepEqual([...origins], manifest.optional_host_permissions);
+        return true;
+      },
+      contains: async () => true,
+    },
     scripting: {
       executeScript: async ({ func, args }) => [
         { result: li.eval("(" + func.toString() + ")")(...args) },
@@ -71,16 +88,33 @@ w.fetch = async (url, options) => {
   return { ok: true, status: 202 };
 };
 w.document.querySelector("header button").click();
+await until(
+  () =>
+    w.document.querySelector(".setup .primary").textContent ===
+    "Reload JobLens",
+);
+w.document.querySelector(".setup .primary").click();
+assert.equal(reloaded, true);
+assert.equal(requested, 0);
+w.document.querySelector(".setup").close();
+stale = false;
+w.document.querySelector("header button").click();
+await until(
+  () =>
+    w.document.querySelector(".setup .primary").textContent === "Save settings",
+);
+console.log("Verified stale manifest recovery and packaged host permission");
 const example =
   "https://api2.cursor.sh/automations/webhook/00000000-0000-4000-8000-000000000000";
 w.document.querySelector(".setup input[type=url]").value = example;
 w.document.querySelector(".setup input[type=password]").value =
-  "Bearer mock-test-key";
+  '"Authorization: Bearer mock-test-key"';
 w.document.querySelector(".setup .primary").click();
 await until(
   () =>
     w.document.querySelector("header button").textContent === "Grok settings",
 );
+assert.equal(requested, 1);
 assert.equal(sent.length, 0);
 assert.equal(w.document.querySelectorAll("tbody .share").length, 2);
 assert.equal(w.document.querySelectorAll("tbody img.logo").length, 1);

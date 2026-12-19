@@ -28,6 +28,8 @@ export const deliveries = db.table<Delivery, string>("deliveries");
 export function parseKey(value: string) {
   const raw = value
     .trim()
+    .replace(/^"(.*)"$|^'(.*)'$|^“(.*)”$/, "$1$2$3")
+    .trim()
     .replace(/^authorization:\s*/i, "")
     .trim();
   const key = raw.replace(/^bearer\s+/i, "");

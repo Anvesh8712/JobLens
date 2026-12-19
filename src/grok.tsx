@@ -48,13 +48,21 @@ export function GrokProvider({ children }: { children: ReactNode }) {
       b.unsubscribe();
     };
   }, []);
+  const reloadMessage =
+    "Chrome needs to reload JobLens to enable this permission. Finish any active collection first. After reloading, reopen JobLens from LinkedIn and paste the key again.";
+  function needsReload() {
+    return !chrome.runtime
+      .getManifest()
+      .optional_host_permissions?.includes(permission.origins[0]);
+  }
   function open() {
-    setError("");
+    setError(needsReload() ? reloadMessage : "");
     address.current!.value = savedUrl || import.meta.env.VITE_WEBHOOK_URL || "";
     dialog.current?.showModal();
   }
   async function save() {
     try {
+      if (needsReload()) throw Error(reloadMessage);
       const url = parseEndpoint(address.current!.value);
       const key = parseKey(input.current!.value);
       if (!(await chrome.permissions.request(permission)))
@@ -62,7 +70,12 @@ export function GrokProvider({ children }: { children: ReactNode }) {
       await settings.bulkPut([key, url], ["key", "endpoint"]);
       dialog.current?.close();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not save key.");
+      const message = e instanceof Error ? e.message : "Could not save key.";
+      setError(
+        /permissions specified in the manifest/i.test(message)
+          ? reloadMessage
+          : message,
+      );
     }
   }
   return (
@@ -122,9 +135,18 @@ export function GrokProvider({ children }: { children: ReactNode }) {
             a test job.
           </small>
           <div className="actions">
-            <button className="primary" onClick={save}>
-              Save settings
-            </button>
+            {error === reloadMessage ? (
+              <button
+                className="primary"
+                onClick={() => chrome.runtime.reload()}
+              >
+                Reload JobLens
+              </button>
+            ) : (
+              <button className="primary" onClick={save}>
+                Save settings
+              </button>
+            )}
             {ready && (
               <button
                 onClick={async () => {
