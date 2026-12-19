@@ -186,5 +186,17 @@ assert.equal(
   true,
 );
 console.log("Verified local key setup, mocked webhook and accepted state");
+w.document.querySelector("dialog[open]").close();
+li.history.replaceState(null, "", "?keywords=test");
+li.document.body.innerHTML = "<h2>No results found</h2>";
+w.document.querySelector(".source .primary").click();
+await until(
+  () =>
+    w.document.body.textContent.includes("Stopped · No jobs found") &&
+    w.document.querySelector("center h2")?.textContent === "No jobs found",
+);
+assert.equal(w.document.querySelectorAll("tbody tr").length, 0);
+assert.ok(w.document.querySelector(".source .primary"));
+console.log("Verified automatic stop and empty latest search");
 w.close();
 li.close();

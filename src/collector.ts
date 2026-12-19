@@ -23,6 +23,7 @@ export class Collector {
   paused = false;
   stopped = false;
   pages = 0;
+  emptySearch = false;
   ids = new Set<string>();
   repeats = 0;
   constructor(
@@ -38,8 +39,7 @@ export class Collector {
   }
   async collect(manual: boolean, verify: boolean, first = false) {
     let key = "",
-      offset = "",
-      previous = "";
+      offset = "";
     const visited = new Set<string>();
     const request = async (action = "") => {
       await this.checkpoint();
@@ -66,28 +66,28 @@ export class Collector {
       this.report("Reading results");
       let page = await request();
       key = page.key;
-      const signature = (p: Snapshot) =>
-        p.rows
-          .map((r) => r.id)
-          .sort()
-          .join(",");
+      // Give client-side navigation time to replace stale cards and skeletons.
       for (
         let i = 0;
-        i < 15 &&
+        i < 8 &&
+        !page.empty &&
         (!page.rows.length ||
           visited.has(page.offset) ||
-          signature(page) === previous);
+          page.rows.every((r) => this.ids.has(r.id)));
         i++
       ) {
         await this.checkpoint(1000);
         page = await request();
       }
-      if (
-        !page.rows.length ||
-        visited.has(page.offset) ||
-        signature(page) === previous
-      )
-        throw Error("No fresh page detected. Try collecting manually.");
+      if (page.empty || !page.rows.length) {
+        this.emptySearch = !manual && page.empty && this.pages === 0;
+        if (page.empty)
+          return this.pages
+            ? "Stopped · No more jobs found"
+            : "Stopped · No jobs found";
+        return "Stopped · No job cards loaded in 8 seconds";
+      }
+      if (visited.has(page.offset)) return "Stopped · Page did not advance";
       offset = page.offset;
       visited.add(offset);
       const rows = new Map(page.rows.map((r) => [r.id, r]));
@@ -106,7 +106,11 @@ export class Collector {
         merge(await request());
       }
       page = { ...page, rows: [...rows.values()] };
-      previous = signature(page);
+      if (page.empty) return "Stopped · No jobs found";
+      if (page.rows.every((row) => this.ids.has(row.id))) {
+        this.repeats += rows.size;
+        return "Stopped · No additional jobs on this page";
+      }
       await save(page, this.run);
       for (const id of rows.keys()) {
         if (this.ids.has(id)) this.repeats++;

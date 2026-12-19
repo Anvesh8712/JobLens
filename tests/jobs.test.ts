@@ -319,3 +319,51 @@ test("rolling posting windows include exact boundaries and exclude older or unkn
   }
   expect(included("Any time", 0)).toBe(true);
 });
+test("explicit no-results stops immediately even with recommendations and Next", async () => {
+  document.body.insertAdjacentHTML(
+    "afterbegin",
+    "<h2>No matching jobs found</h2>",
+  );
+  const scan = vi.fn(async () => page()),
+    sleep = vi.fn(async () => {});
+  const c = new Collector("empty", () => {}, scan, sleep);
+  expect(await c.collect(false, true)).toContain("No jobs found");
+  expect(scan).toHaveBeenCalledTimes(1);
+  expect(sleep).not.toHaveBeenCalled();
+  expect(c.emptySearch).toBe(true);
+  expect(await jobs.count()).toBe(0);
+});
+test("blank results time out without navigating", async () => {
+  document.body.innerHTML = "";
+  const sleep = vi.fn(async () => {});
+  const c = new Collector(
+    "empty",
+    () => {},
+    async () => page(),
+    sleep,
+  );
+  expect(await c.collect(false, false)).toContain("8 seconds");
+  expect(sleep).toHaveBeenCalledTimes(8);
+  expect(c.pages).toBe(0);
+});
+test("slow cards are collected and an all-repeat subset ends pagination", async () => {
+  const first = { ...page(), slots: 0 };
+  let calls = 0,
+    next = 0;
+  const c = new Collector(
+    "slow",
+    () => {},
+    async (action) => {
+      if (action === "next") next++;
+      if (++calls < 3) return { ...first, rows: [] };
+      return next
+        ? { ...first, offset: "25", rows: first.rows.slice(1) }
+        : first;
+    },
+    async () => {},
+  );
+  expect(await c.collect(false, false)).toContain("No additional jobs");
+  expect([next, c.pages, c.ids.size, c.repeats, await jobs.count()]).toEqual([
+    1, 1, 2, 1, 2,
+  ]);
+});

@@ -107,6 +107,8 @@ function App() {
   const dup = useMemo(() => duplicates(all), [all]);
   const list =
     scope === "Latest search" ? all.filter((j) => j.lastRun === run) : all;
+  const emptySearch =
+    scope === "Latest search" && !!run && !list.length && !work;
   const field = sort.startsWith("Posted") ? "posted" : "firstSeen";
   const counts = [
     list.length,
@@ -124,7 +126,7 @@ function App() {
   async function collect(manual: boolean) {
     const id = manual && run ? run : crypto.randomUUID();
     const c = new Collector(id, (msg) => {
-      if (c.pages) {
+      if (c.pages || c.emptySearch) {
         localStorage.run = id;
         setRun(id);
       }
@@ -469,11 +471,15 @@ function App() {
                   <h2>
                     {list.length
                       ? "No matching jobs"
-                      : "Your collection starts here"}
+                      : emptySearch
+                        ? "No jobs found"
+                        : "Your collection starts here"}
                   </h2>
                   {list.length
                     ? "Try changing your filters."
-                    : "Open a LinkedIn search, click JobLens, then choose Start to collect multiple pages."}
+                    : emptySearch
+                      ? "Try a broader search on LinkedIn. Previous jobs are available in All history."
+                      : "Open a LinkedIn search, click JobLens, then choose Start to collect multiple pages."}
                 </center>
               )}
             </div>

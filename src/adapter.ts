@@ -50,6 +50,17 @@ export function inspect(action: string, expected: string, page: string) {
     return {
       error: "Access restriction or verification detected. Collection stopped.",
     };
+  const empty = all(
+    'h1,h2,h3,[role="status"],.jobs-search-no-results-banner,[componentkey="SearchResultsMainContent"] p',
+  ).some(
+    (el) =>
+      !el.closest(
+        '[componentkey^="job-card-component-ref-"],.job-card-container',
+      ) &&
+      /^(?:0 (?:jobs|results)|no (?:matching )?(?:jobs|results)(?: found| match(?:ed)? your search| for .+)?|we (?:couldn.t|could not) find (?:any )?(?:jobs|results).*)[.!]?$/i.test(
+        txt(el),
+      ),
+  );
   const roots = all(
     '[componentkey^="job-card-component-ref-"],li[data-occludable-job-id], [data-job-id], .job-card-container, .jobs-search-results__list-item',
   );
@@ -194,6 +205,7 @@ export function inspect(action: string, expected: string, page: string) {
   return {
     key,
     offset,
+    empty,
     rows,
     detail,
     slots: all(
